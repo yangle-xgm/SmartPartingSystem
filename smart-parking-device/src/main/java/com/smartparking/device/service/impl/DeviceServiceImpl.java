@@ -203,11 +203,12 @@ public class DeviceServiceImpl extends ServiceImpl<DeviceMapper, Device> impleme
             Map<String, Object> exit = (Map<String, Object>) dataObj;
             result.putAll(exit);
 
-            // 2. 结算成功 → 开启出口道闸放行
+            // 2. 结算成功 → 开启道闸放行
             if (Boolean.TRUE.equals(exit.get("success"))) {
-                Device gate = findGateDevice();
+                Device gate = resolveGate(deviceNo);
                 if (gate != null) {
                     GateResult gateResult = dispatchOpen(gate, "出口结算放行：" + plateNo);
+                    result.put("gateDeviceNo", gate.getDeviceNo());
                     result.put("gateAck", !gateResult.isAckTimeout());
                     result.put("gateTransport", gateResult.getTransport());
                     log.info("出口道闸已开启：deviceNo={}, transport={}（车牌 {} 出场，费用 {}）",
@@ -246,7 +247,7 @@ public class DeviceServiceImpl extends ServiceImpl<DeviceMapper, Device> impleme
         if (!Boolean.TRUE.equals(result.get("needManualRelease"))) {
             return result;
         }
-        Device gate = findGateDevice();
+        Device gate = resolveGate(deviceNo);
         if (gate == null) {
             result.put("message", "无进行中订单，且未找到在线道闸设备，无法人工放行");
             return result;
@@ -296,6 +297,26 @@ public class DeviceServiceImpl extends ServiceImpl<DeviceMapper, Device> impleme
                 .last("LIMIT 1")
                 .list();
         return gates.isEmpty() ? null : gates.get(0);
+    }
+
+    /**
+     * 出场放行用哪台闸：优先用调用方指定的那台，指定不可用才回退到任意在线道闸。
+     *
+     * <p>原实现直接 {@link #findGateDevice()}，把门岗在「出口放行」弹窗里选的道闸
+     * 完全忽略了 —— 选 A 区出口闸、指令却打到 id 最小的入口闸，流水与现场对不上。
+     * 回退分支保留：道闸被删/离线时宁可开错闸也不能把车堵在出口。
+     */
+    private Device resolveGate(String deviceNo) {
+        if (deviceNo != null && !deviceNo.isBlank()) {
+            Device device = getDeviceByNo(deviceNo);
+            if (device != null
+                    && Integer.valueOf(1).equals(device.getDeviceType())
+                    && Integer.valueOf(1).equals(device.getStatus())) {
+                return device;
+            }
+            log.warn("指定的道闸不可用（{}），回退到任意在线道闸", deviceNo);
+        }
+        return findGateDevice();
     }
 
     private Map<String, Object> parseJson(String body) throws Exception {
