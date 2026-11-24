@@ -48,6 +48,8 @@
 
 > **前端端口铁律**：两端都覆盖了 Vite 默认的 `5173`，管理端 = **3000**、业主端 = **3001**。文档、E2E 配置（`scripts/e2e/playwright.config.js` 的 `H5_BASE_URL`）一律按 3001 写，**不要再出现 5173**。两端的 `/api` 都由 vite 在电脑侧代理到 `http://127.0.0.1:8080`（必须写 `127.0.0.1` 而非 `localhost`，Node 18+ 会把 localhost 优先解析成 `::1` 导致偶发 500/超时），并在 `proxyReq` 里摘掉 `Origin` 头——否则手机用局域网 IP 访问时，带上的局域网 Origin 会被网关 CORS 白名单拒绝，返回 **403 且响应体为空**。
 
+> **手机访问地址铁律**：手机连 H5 只能填**电脑真实网卡的局域网 IPv4**（`ipconfig` 里 WLAN/以太网那一个，如 `10.77.208.121`），且必须与手机同一网段。**`169.254.x.x` 一律不填**——那是 DHCP 失败时 Windows 自动分配的 APIPA 链路本地地址，永远连不通；本机 VMware VMnet1/VMnet8、WSL 等虚拟网卡常年挂着这种地址（实测 `169.254.21.55` / `169.254.127.78`），旧版 vite 会把它们当成 `Network` 地址打印出来，极易照抄踩坑。`smart-parking-h5/vite.config.js` 已内置 `sp-lan-address` 插件接管启动输出：自动剔除 169.254 / 127.0.0.1 / 虚拟网卡，只打印「手机访问」地址；同时开启 `strictPort`，端口被占直接报错而不是悄悄漂到 3002。改这两个前端工程时不要移除该插件与 `strictPort`。
+
 > **跨服务数据访问铁律**：服务只能通过自己的 Mapper 访问自己 owns 的表；跨服务取数必须调对方的 `/internal/**` 接口（实现可用 `RestTemplate` + `InternalHttp` 统一注入 `X-Internal-Token`，也可用 OpenFeign），网关不对外暴露 `/internal/**`。**当前零越界**：`stats` 原先直查 `parking_order` 的 `selectEntryCountByHour` 已改为调 order `GET /internal/entry-count-by-hour`（见 `docs/边界确认-2026-11-20.md` §3、`docs/internal-api-contracts.md` #30）。
 
 ## 4. 不可破坏的架构契约（Do-Not-Break）
