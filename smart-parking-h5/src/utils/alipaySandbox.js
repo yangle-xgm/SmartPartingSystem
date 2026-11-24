@@ -2,11 +2,8 @@ import { getPayChannels, alipayCashier, alipayQuery } from '@/api/order'
 
 /**
  * 支付宝沙箱支付辅助（手机网站支付）。
- * 与 web 端同一套思路：收银台表单跳转 + 主动查询轮询确认到账。
+ * 与 web 端同一套思路：收银台表单整页跳转 + 回跳后主动查询确认到账。
  */
-const POLL_INTERVAL_MS = 1500
-const POLL_TIMES = 40
-
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
 /**
@@ -29,21 +26,35 @@ export async function isAlipaySandboxReady() {
   }
 }
 
-function submitFormInNewWindow(form) {
-  const win = window.open('', '_blank')
-  if (!win) {
+function submitFormHere(form) {
+  // 为什么不用 window.open：收银台下单是网络请求，await 回来之后已经脱离了用户点击手势，
+  // 手机浏览器（Safari/Chrome/小米浏览器）的弹窗拦截器会在此时把新窗口干掉，
+  // 用户看到的就是「点了没反应 / 提示允许弹窗」。改成当前页直接提交表单整页跳转，
+  // 付款完成后由支付宝按 returnUrl 跳回来，再走 settleReturnedPayment 补查到账。
+  const holder = document.createElement('div')
+  holder.style.display = 'none'
+  holder.innerHTML = form
+  document.body.appendChild(holder)
+  const el = holder.querySelector('form')
+  if (!el) {
+    holder.remove()
     return false
   }
-  win.document.open()
-  win.document.write(form)
-  win.document.close()
+  // 兜底：确保在本窗口提交，不被后端表单里的 target 带到别处
+  el.setAttribute('target', '_self')
+  el.submit()
   return true
 }
 
 export async function payWithAlipaySandbox(payNo) {
+  // 场景必须跟着设备走：手机用 h5（alipay.trade.wap.pay），电脑用 pc（alipay.trade.page.pay）。
+  // 写死 h5 时在电脑浏览器上会跳到手机版收银台，常出现「请用手机打开」的拦截页，
+  // 而答辩演示的业主端窗口往往就是电脑上的 localhost:3001。
+  const isMobile = /Android|iPhone|iPad|iPod|Mobile|HarmonyOS/i.test(navigator.userAgent)
+  const scene = isMobile ? 'h5' : 'pc'
   let res
   try {
-    res = await alipayCashier(payNo, 'h5', currentReturnUrl(payNo))
+    res = await alipayCashier(payNo, scene, currentReturnUrl(payNo))
   } catch (e) {
     return { ok: false, message: '支付宝收银台下单失败，请确认沙箱配置' }
   }
@@ -51,22 +62,11 @@ export async function payWithAlipaySandbox(payNo) {
   if (!form) {
     return { ok: false, message: '支付宝收银台下单失败：未返回支付表单' }
   }
-  if (!submitFormInNewWindow(form)) {
-    return { ok: false, message: '浏览器拦截了支付窗口，请允许本站弹出窗口后重试' }
+  if (!submitFormHere(form)) {
+    return { ok: false, message: '支付宝返回的支付表单无效，请检查沙箱配置' }
   }
-
-  for (let i = 0; i < POLL_TIMES; i++) {
-    await sleep(POLL_INTERVAL_MS)
-    try {
-      const q = await alipayQuery(payNo)
-      if (q?.data?.settled) {
-        return { ok: true, tradeNo: q.data.tradeNo }
-      }
-    } catch (e) {
-      // 继续轮询
-    }
-  }
-  return { ok: false, message: '等待支付结果超时；若已完成付款，请稍后在支付记录中确认' }
+  // 页面正在跳往收银台，调用方不要弹「支付成功」—— 是否真的到账由回跳后的补查决定
+  return { ok: true, redirecting: true }
 }
 
 /**

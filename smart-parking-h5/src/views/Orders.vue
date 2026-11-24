@@ -258,10 +258,13 @@ async function onPaySelect(action) {
       showToast('支付流水号生成失败')
       return
     }
-    // 支付宝沙箱：跳转收银台 + 轮询查询确认到账（真实扣沙箱账户余额）
+    // 支付宝沙箱：整页跳转收银台，付款后回跳由 settleReturnedPayment 补查确认
     if (action.value === 2 && (await isAlipaySandboxReady())) {
       const result = await payWithAlipaySandbox(payNo)
-      if (result.ok) {
+      if (result.ok && result.redirecting) {
+        // 页面正在跳走，此时弹「支付成功」是假的；到账与否交给回跳后的补查
+        showToast('正在跳转支付宝收银台…')
+      } else if (result.ok) {
         showSuccessToast('支付宝支付成功')
         loadData()
       } else {

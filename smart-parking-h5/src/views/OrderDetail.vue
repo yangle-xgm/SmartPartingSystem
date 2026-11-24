@@ -143,6 +143,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { showSuccessToast, showToast } from 'vant'
 import { toastOnce } from '@/utils/request'
 import { getOrderDetail, getBillingRules, cancelOrder, createPayment, wechatPay, alipayPay } from '@/api/order'
+import { isAlipaySandboxReady, payWithAlipaySandbox, settleReturnedPayment } from '@/utils/alipaySandbox'
 import { getUserId } from '@/api/user'
 import { displayPlate } from '@/utils/plate'
 
@@ -159,8 +160,8 @@ const payVisible = ref(false)
 const paying = ref(false)
 
 const payActions = [
-  { name: '微信支付（模拟）', subname: '演示环境，确认即支付成功', value: 1 },
-  { name: '支付宝（模拟）', subname: '演示环境，确认即支付成功', value: 2 }
+  { name: '微信支付', subname: '演示通道，确认即支付成功', value: 1 },
+  { name: '支付宝', subname: '沙箱开启时跳转支付宝收银台', value: 2 }
 ]
 
 const money = (v) => (v == null ? '0.00' : Number(v).toFixed(2))
@@ -207,7 +208,14 @@ function goBack() {
   else router.replace('/orders')
 }
 
-onMounted(load)
+onMounted(async () => {
+  // 从支付宝收银台回跳时地址栏带 payNo：先补查一次到账再渲染，避免「付了钱仍显示待缴费」
+  // （notify_url 是内网地址，沙箱服务器回调不进来，回跳补查是唯一的自愈时机）
+  if (await settleReturnedPayment()) {
+    showSuccessToast('支付宝支付成功')
+  }
+  load()
+})
 
 async function load() {
   const orderNo = route.params.orderNo
@@ -257,6 +265,20 @@ async function onPaySelect(action) {
     const payNo = createRes.data?.payNo
     if (!payNo) {
       showToast('支付流水号生成失败')
+      return
+    }
+    // 支付宝沙箱：整页跳转收银台，付款后回跳由 settleReturnedPayment 补查确认
+    if (action.value === 2 && (await isAlipaySandboxReady())) {
+      const result = await payWithAlipaySandbox(payNo)
+      if (result.ok && result.redirecting) {
+        // 页面正在跳走，此时弹「支付成功」是假的；到账与否交给回跳后的补查
+        showToast('正在跳转支付宝收银台…')
+      } else if (result.ok) {
+        showSuccessToast('支付宝支付成功')
+        load()
+      } else {
+        showToast(result.message || '支付未完成')
+      }
       return
     }
     const payRes = action.value === 1 ? await wechatPay(payNo) : await alipayPay(payNo)
