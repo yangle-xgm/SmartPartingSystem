@@ -41,7 +41,7 @@
 | smart-parking-notify | 8086 | notification, feedback | 通知/用户反馈 |
 | smart-parking-device | 8087 | device | 设备/MQTT/道闸 |
 | smart-parking-stats | 8088 | parking_stats | 统计（Redis Sorted Set 实时 + MQ 落库） |
-| smart-parking-ai | 8090 | — | 车牌识别增强（百度 OCR 真实接入，provider=baidu 需配 AK/SK，缺省降级 mock）/ 智能客服（豆包火山方舟真实接入，provider=doubao 需配 API Key + 推理接入点 ep-xxxx ID，缺省/异常降级 mock） |
+| smart-parking-ai | 8090 | — | 车牌识别增强（百度 OCR 真实接入，provider=baidu 需配 AK/SK，缺省降级 mock）/ 智能客服（豆包火山方舟真实接入，provider=doubao 需配 API Key + 推理接入点 ep-xxxx ID，缺省/异常降级 mock）。**AI 客服两端口都有入口**：管理端 `smart-parking-web/src/components/AiChatWidget.vue`（element-plus 悬浮球，挂在 layout）、业主端 `smart-parking-h5/src/components/AiAssistant.vue`（Vant 底部弹层，挂在 App.vue，未登录/登录页不显示）。因两端 UI 库不同，组件各写一份、不共用，共用的是后端 `/api/ai/chat`。提示词里的菜单名按**业主端真实路径**写（底部「车辆」「订单」「访客」、首页「月卡充值」「车位预约」），改完必须重启 ai 服务 |
 | smart-parking-common-* | — | — | core(Result/PageResult/AES/脱敏/异常) / redis / swagger |
 | smart-parking-web（管理端 Vue3+Element Plus） | **3000** | — | PC 管理后台，`vite.config.js` 显式 `server.port` |
 | smart-parking-h5（业主端 Vue3+Vant4） | **3001** | — | 手机 H5，`vite.config.js` 显式 `server.port` |
