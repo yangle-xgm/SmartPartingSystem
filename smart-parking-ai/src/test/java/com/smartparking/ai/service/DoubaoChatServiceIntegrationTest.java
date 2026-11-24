@@ -50,6 +50,55 @@ class DoubaoChatServiceIntegrationTest {
         }
     }
 
+    /**
+     * 接入点不接受 thinking 参数时必须自动摘掉重发，而不是直接把客服打成降级。
+     * 这是「为了提速关掉深度思考」的安全网：老接入点 / 固定推理模式的接入点会返回 400。
+     */
+    @Test
+    void chat_thinkingRejected_retriesWithoutThinkingAndSucceeds() throws Exception {
+        HttpServer server = HttpServer.create(new InetSocketAddress(0), 0);
+        int port = server.getAddress().getPort();
+        int[] calls = {0};
+        boolean[] sawThinking = {false};
+        int[] thinkingAttempts = {0};
+        server.createContext("/api/v3/chat/completions", exchange -> {
+            String body = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
+            calls[0]++;
+            if (body.contains("\"thinking\"")) {
+                // 模拟「该接入点不支持 thinking」：只要带了就 400
+                sawThinking[0] = true;
+                thinkingAttempts[0]++;
+                byte[] bytes = "{\"error\":{\"code\":\"InvalidParameter\",\"message\":\"thinking is not supported\"}}"
+                        .getBytes(StandardCharsets.UTF_8);
+                exchange.sendResponseHeaders(400, bytes.length);
+                exchange.getResponseBody().write(bytes);
+            } else {
+                byte[] bytes = "{\"choices\":[{\"message\":{\"content\":\"月卡 300 元每月\"}}]}"
+                        .getBytes(StandardCharsets.UTF_8);
+                exchange.sendResponseHeaders(200, bytes.length);
+                exchange.getResponseBody().write(bytes);
+            }
+            exchange.close();
+        });
+        server.start();
+        try {
+            DoubaoChatService svc = new DoubaoChatService(
+                    utf8RestTemplate(), "k", "ep-test",
+                    "http://localhost:" + port + "/api/v3/chat/completions", "sys", "disabled");
+            assertEquals("月卡 300 元每月", svc.chat("月卡多少钱"));
+            assertTrue(sawThinking[0], "首次应尝试带 thinking 参数");
+            assertEquals(2, calls[0], "被 400 拒绝后应摘掉 thinking 重发一次");
+
+            // 已记住不支持，后续调用不应再带 thinking，也不应再多一次失败重试
+            calls[0] = 0;
+            svc.chat("再问一次");
+            assertEquals(1, calls[0], "记住结果后不应重复失败重试");
+            assertEquals(1, thinkingAttempts[0], "thinking 只应被尝试过一次");
+        } finally {
+            server.stop(0);
+        }
+    }
+
     @Test
     void chat_non2xx_throwsForDowngrade() throws Exception {
         HttpServer server = HttpServer.create(new InetSocketAddress(0), 0);

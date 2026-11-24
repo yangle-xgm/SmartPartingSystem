@@ -36,3 +36,8 @@ ai:
     doubao-endpoint-id: ${DOUBAO_ENDPOINT_ID:}
     # 可选：自定义接入点域名，默认北京地域
     doubao-base-url: ${DOUBAO_BASE_URL:https://ark.cn-beijing.volces.com/api/v3/chat/completions}
+    # 思考模式：disabled（默认，最快）/ enabled / auto（不下发该字段）。
+    # 实测同一问题：开思考 9–15 秒，关掉 3–5 秒。接入点不支持该参数时会自动摘掉重发，不会挂。
+    thinking: ${AI_CHAT_THINKING:disabled}
+    # 业务事实（计费口径等）。留空则用代码内置的默认知识库；物业改价后可在这里整段覆盖，无需改代码。
+    knowledge: ${AI_CHAT_KNOWLEDGE:}

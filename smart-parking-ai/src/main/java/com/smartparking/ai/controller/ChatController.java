@@ -60,7 +60,8 @@ public class ChatController {
         return Result.success(Map.of(
                 "answer", answer,
                 "provider", effectiveProvider,
-                "model", "doubao".equals(provider) ? doubaoEndpointId : "local-mock"
+                // 降级时不能还报接入点 ID，否则自证"是真模型"时两个字段互相矛盾
+                "model", "doubao".equals(effectiveProvider) ? doubaoEndpointId : "local-mock"
         ));
     }
 
