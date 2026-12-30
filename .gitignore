@@ -65,3 +65,7 @@ secrets/
 .env.local
 .env.*.local
 !.env.example
+
+# ===== 全库导出快照（含审计参数/演示数据，属本地数据不入库；增量脚本在 docs/sql/ 仍正常跟踪） =====
+docs/sql/smart_parking.sql
+docs/sql/*-dump.sql
